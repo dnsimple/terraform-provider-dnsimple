@@ -4,7 +4,7 @@
 
 BUG FIXES:
 
-- provider: Retry read-only API requests (GET, HEAD, OPTIONS) up to three times with a short backoff when the connection fails before a response arrives, instead of failing the plan or apply. This covers the API closing an HTTP/2 connection with a request still in flight ("http2: server sent GOAWAY and closed the connection"), which previously required `GODEBUG=http2client=0` or lower `-parallelism` to work around. Write requests are never retried
+- provider: Retry read-only API requests (GET, HEAD, OPTIONS) up to three times with a short backoff when the connection fails before a response arrives, instead of failing the plan or apply. This covers the API closing an HTTP/2 connection with a request still in flight ("http2: server sent GOAWAY and closed the connection"), which previously required `GODEBUG=http2client=0` or lower `-parallelism` to work around. Write requests are never retried (#388)
 
 ## 2.2.1 - 2026-09-11
 
