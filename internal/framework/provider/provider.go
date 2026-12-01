@@ -53,22 +53,29 @@ type debugTransport struct {
 func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	// Open debug file for appending
 	f, err := os.OpenFile(t.FilePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+
+	// The debug log is best effort: failing to write or close it must not fail the API
+	// request it describes, so those errors are deliberately discarded.
+	logf := func(format string, args ...interface{}) {
+		_, _ = fmt.Fprintf(f, format, args...)
+	}
+
 	if err == nil {
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		// Log request
-		fmt.Fprintf(f, "\n=== HTTP REQUEST ===\n")
-		fmt.Fprintf(f, "Method: %s\n", req.Method)
-		fmt.Fprintf(f, "URL: %s\n", req.URL.String())
-		fmt.Fprintf(f, "Headers: %v\n", req.Header)
+		logf("\n=== HTTP REQUEST ===\n")
+		logf("Method: %s\n", req.Method)
+		logf("URL: %s\n", req.URL.String())
+		logf("Headers: %v\n", req.Header)
 
 		// Log request body if present
 		if req.Body != nil {
 			bodyBytes, err := io.ReadAll(req.Body)
 			if err != nil {
-				fmt.Fprintf(f, "Error reading request body: %v\n", err)
+				logf("Error reading request body: %v\n", err)
 			} else {
-				fmt.Fprintf(f, "Request Body: %s\n", string(bodyBytes))
+				logf("Request Body: %s\n", string(bodyBytes))
 				// Restore the body for the actual request
 				req.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 			}
@@ -84,30 +91,30 @@ func (t *debugTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	if respErr != nil {
 		if f != nil {
-			fmt.Fprintf(f, "=== HTTP ERROR ===\n")
-			fmt.Fprintf(f, "Error: %v\n", respErr)
+			logf("=== HTTP ERROR ===\n")
+			logf("Error: %v\n", respErr)
 		}
 		return resp, respErr
 	}
 
 	if f != nil {
 		// Log response
-		fmt.Fprintf(f, "=== HTTP RESPONSE ===\n")
-		fmt.Fprintf(f, "Status: %d %s\n", resp.StatusCode, resp.Status)
-		fmt.Fprintf(f, "Headers: %v\n", resp.Header)
+		logf("=== HTTP RESPONSE ===\n")
+		logf("Status: %d %s\n", resp.StatusCode, resp.Status)
+		logf("Headers: %v\n", resp.Header)
 
 		// Read and log body
 		if resp.Body != nil {
 			bodyBytes, err := io.ReadAll(resp.Body)
 			if err != nil {
-				fmt.Fprintf(f, "Error reading response body: %v\n", err)
+				logf("Error reading response body: %v\n", err)
 			} else {
-				fmt.Fprintf(f, "Body: %s\n", string(bodyBytes))
+				logf("Body: %s\n", string(bodyBytes))
 				// Restore the body for the actual client to read
 				resp.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
 			}
 		}
-		fmt.Fprintf(f, "=== END RESPONSE ===\n")
+		logf("=== END RESPONSE ===\n")
 	}
 
 	return resp, respErr
