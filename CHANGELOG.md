@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- ci: Run acceptance tests against Terraform 1.16 and 1.17, replacing the end-of-life 1.12, 1.13 and 1.14 (#392)
+- ci: Run tests on pull requests that only change `go.mod` or `go.sum` (#392)
+
 ## 2.2.1 - 2026-09-11
 
 BUG FIXES:
