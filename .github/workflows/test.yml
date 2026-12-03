@@ -11,6 +11,8 @@ on:
     types: ['opened', 'synchronize']
     paths:
       - '**.go'
+      - 'go.mod'
+      - 'go.sum'
       - 'vendor/**'
       - '.github/workflows/**'
   workflow_dispatch:
@@ -62,25 +64,21 @@ jobs:
       fail-fast: false
       matrix:
         terraform:
-          - "1.12.*"
-          - "1.13.*"
-          - "1.14.*"
+          - "1.16.*"
+          - "1.17.*"
         include:
-          - terraform: "1.12.*"
+          - terraform: "1.16.*"
             domain: "dnsimple-3-0-terraform.bio"
             registrant_contact_id: 14323
-            registrant_change_domain: "dnsimple-tf-ci-1.eu"
+            registrant_change_domain: "dnsimple-tf-ci-11.eu"
             registrant_contact_id_2: 15562
-          - terraform: "1.13.*"
+          - terraform: "1.17.*"
             domain: "dnsimple-3-1-terraform.bio"
             registrant_contact_id: 14323
-            registrant_change_domain: "dnsimple-tf-ci-2.eu"
+            registrant_change_domain: "dnsimple-tf-ci-22.eu"
             registrant_contact_id_2: 15561
-          - terraform: "1.14.*"
-            domain: "dnsimple-3-2-terraform.bio"
-            registrant_contact_id: 14323
-            registrant_change_domain: "dnsimple-tf-ci-3.eu"
-            registrant_contact_id_2: 15560
+          # dnsimple-3-2-terraform.bio / dnsimple-tf-ci-33.eu (contact 15560) are spare
+          # fixtures for the next matrix entry. Keep them in DNSIMPLE_DOMAINS_TO_KEEP below.
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: actions/setup-go@v7.0.0
@@ -122,4 +120,4 @@ jobs:
           DNSIMPLE_ACCOUNT: ${{ secrets.DNSIMPLE_ACCOUNT }}
           DNSIMPLE_TOKEN: ${{ secrets.DNSIMPLE_TOKEN }}
           DNSIMPLE_CLEANUP_DOMAINS: true
-          DNSIMPLE_DOMAINS_TO_KEEP: "dnsimple-3-0-terraform.bio,dnsimple-3-1-terraform.bio,dnsimple-3-2-terraform.bio,dnsimple-tf-ci-1.eu,dnsimple-tf-ci-2.eu,dnsimple-tf-ci-3.eu"
+          DNSIMPLE_DOMAINS_TO_KEEP: "dnsimple-3-0-terraform.bio,dnsimple-3-1-terraform.bio,dnsimple-3-2-terraform.bio,dnsimple-tf-ci-11.eu,dnsimple-tf-ci-22.eu,dnsimple-tf-ci-33.eu"
