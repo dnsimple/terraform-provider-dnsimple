@@ -19,10 +19,11 @@
    Before submitting your PR, ensure all checks pass:
 
    ```shell
-   make fmtcheck    # Check code formatting
-   make errcheck    # Check for unchecked errors
-   make test        # Run unit tests
+   make lint        # Check formatting (gofumpt), run go vet, and check for unchecked errors (errcheck)
+   make test        # Run unit tests (also checks formatting first)
    ```
+
+   Both tools are pinned and run through `go run`, so you don't need to install them.
 
    If formatting issues are found, you can auto-fix them:
 
@@ -30,10 +31,10 @@
    make fmt         # Format code with gofumpt
    ```
 
-   If you've modified any generated code, ensure code generation is up to date:
+   If you've changed the examples, make sure they're formatted, since CI fails if this leaves a diff:
 
    ```shell
-   go generate ./...
+   go generate ./...    # Runs `terraform fmt` on ./example/
    ```
 
 4. **Create the PR**
@@ -44,7 +45,7 @@
 
    - Respond to any review feedback promptly
    - Make requested changes and push updates to your branch
-   - Ensure CI checks pass (tests, formatting, and static analysis)
+   - Ensure CI checks pass: the Lint workflow (`make lint`) and the Tests workflow (build, `go generate` diff check, and acceptance tests)
 
 ## Changelog
 
