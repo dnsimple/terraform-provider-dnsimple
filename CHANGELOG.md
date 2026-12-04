@@ -4,6 +4,7 @@
 
 - ci: Run acceptance tests against Terraform 1.16 and 1.17, replacing the end-of-life 1.12, 1.13 and 1.14 (#392)
 - ci: Run tests on pull requests that only change `go.mod` or `go.sum` (#392)
+- build: Build the provider with Go 1.26.11 rather than 1.26.0, so CI and release binaries include the Go 1.26 security and bug fixes. The minimum Go version stays 1.26.0 (#398)
 
 BUG FIXES:
 
