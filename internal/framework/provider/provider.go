@@ -234,6 +234,10 @@ func (p *DnsimpleProvider) Configure(ctx context.Context, req provider.Configure
 		}
 	}
 
+	// Replay read-only requests lost when the API edge recycles a connection. This wraps
+	// the debug transport, so the debug file records every attempt, including failed ones.
+	tc.Transport = newRetryTransport(tc.Transport)
+
 	client := dnsimple.NewClient(tc)
 
 	userAgent := fmt.Sprintf("terraform/%s terraform-provider-dnsimple/%s", req.TerraformVersion, p.version)
