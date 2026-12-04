@@ -1,0 +1,42 @@
+---
+name: Lint
+
+# Kept separate from the Tests workflow so that changes to the lint tooling (the
+# makefile, scripts and module files) are checked without also running the acceptance
+# tests against the DNSimple sandbox.
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: ['opened', 'synchronize']
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'GNUmakefile'
+      - 'scripts/**'
+      - '.github/workflows/lint.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: "go.mod"
+          cache: true
+      - name: Check formatting
+        run: make fmtcheck
+      - name: Vet
+        run: make vet
+      - name: Check for unchecked errors
+        run: make errcheck

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- ci: Run acceptance tests against Terraform 1.16 and 1.17, replacing the end-of-life 1.12, 1.13 and 1.14 (#392)
+- ci: Run tests on pull requests that only change `go.mod` or `go.sum` (#392)
+
 BUG FIXES:
 
 - provider: Retry read-only API requests (GET, HEAD, OPTIONS) up to three times with a short backoff when the connection fails before a response arrives, instead of failing the plan or apply. This covers the API closing an HTTP/2 connection with a request still in flight ("http2: server sent GOAWAY and closed the connection"), which previously required `GODEBUG=http2client=0` or lower `-parallelism` to work around. Write requests are never retried (#388)
