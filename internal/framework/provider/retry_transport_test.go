@@ -6,7 +6,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -21,7 +23,7 @@ type roundTripFunc func(*http.Request) (*http.Response, error)
 func (f roundTripFunc) RoundTrip(req *http.Request) (*http.Response, error) { return f(req) }
 
 func testRetryTransport(base http.RoundTripper) *retryTransport {
-	return &retryTransport{Base: base, MaxRetries: 3, InitialDelay: time.Millisecond, MaxDelay: 4 * time.Millisecond}
+	return &retryTransport{Base: base, MaxRetries: 3, InitialDelay: time.Millisecond}
 }
 
 func newTestRequest(t *testing.T, ctx context.Context, method string, body io.Reader) *http.Request {
@@ -40,7 +42,21 @@ func startGoAwayServer(t *testing.T) (url string, connections *atomic.Int32) {
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { ln.Close() })
+
+	// Closing the accepted connections as well as the listener ends the goroutines
+	// serving them, so a test leaves no sockets or goroutines behind.
+	var (
+		mu       sync.Mutex
+		accepted []net.Conn
+	)
+	t.Cleanup(func() {
+		_ = ln.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, conn := range accepted {
+			_ = conn.Close()
+		}
+	})
 
 	connections = &atomic.Int32{}
 	h2 := &http2.Server{}
@@ -55,6 +71,10 @@ func startGoAwayServer(t *testing.T) (url string, connections *atomic.Int32) {
 			if err != nil {
 				return
 			}
+			mu.Lock()
+			accepted = append(accepted, conn)
+			mu.Unlock()
+
 			if connections.Add(1) == 1 {
 				go goAwayAndClose(conn)
 			} else {
@@ -99,15 +119,18 @@ func goAwayAndClose(conn net.Conn) {
 	_, _ = io.Copy(io.Discard, conn)
 }
 
-func h2cTransport() *http.Transport {
+func h2cTransport(t *testing.T) *http.Transport {
+	t.Helper()
 	var protocols http.Protocols
 	protocols.SetUnencryptedHTTP2(true)
-	return &http.Transport{Protocols: &protocols}
+	tr := &http.Transport{Protocols: &protocols}
+	t.Cleanup(tr.CloseIdleConnections)
+	return tr
 }
 
 func TestRetryTransport_GoAwayWithoutRetryFails(t *testing.T) {
 	url, _ := startGoAwayServer(t)
-	client := &http.Client{Transport: h2cTransport(), Timeout: 5 * time.Second}
+	client := &http.Client{Transport: h2cTransport(t), Timeout: 5 * time.Second}
 
 	_, err := client.Get(url)
 
@@ -118,7 +141,7 @@ func TestRetryTransport_GoAwayWithoutRetryFails(t *testing.T) {
 
 func TestRetryTransport_GoAwayIsRetried(t *testing.T) {
 	url, connections := startGoAwayServer(t)
-	client := &http.Client{Transport: testRetryTransport(h2cTransport()), Timeout: 5 * time.Second}
+	client := &http.Client{Transport: testRetryTransport(h2cTransport(t)), Timeout: 5 * time.Second}
 
 	resp, err := client.Get(url)
 	require.NoError(t, err)
@@ -205,7 +228,129 @@ func TestRetryTransport_StopsWhenContextIsDone(t *testing.T) {
 	_, err := rt.RoundTrip(newTestRequest(t, ctx, http.MethodGet, nil))
 
 	require.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.ErrorContains(t, err, "connection lost")
 	assert.Equal(t, 1, calls)
+}
+
+func TestRetryTransport_ReportsDeadlineHitDuringBackoff(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+
+	var calls int
+	rt := &retryTransport{
+		Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			calls++
+			return nil, errors.New("connection lost")
+		}),
+		MaxRetries:   3,
+		InitialDelay: time.Minute,
+	}
+
+	_, err := rt.RoundTrip(newTestRequest(t, ctx, http.MethodGet, nil))
+
+	// Both the cause and the deadline it ran into are reported.
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+	assert.ErrorContains(t, err, "connection lost")
+	assert.Equal(t, 1, calls)
+}
+
+func TestRetryTransport_DoesNotOpenBodyWhenContextEndsDuringBackoff(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	rt := &retryTransport{
+		Base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+			cancel()
+			return nil, errors.New("connection lost")
+		}),
+		MaxRetries:   3,
+		InitialDelay: time.Minute,
+	}
+
+	req := newTestRequest(t, context.Background(), http.MethodGet, strings.NewReader("payload"))
+	req = req.WithContext(ctx)
+	getBody := req.GetBody
+	var opened int
+	req.GetBody = func() (io.ReadCloser, error) {
+		opened++
+		return getBody()
+	}
+
+	_, err := rt.RoundTrip(req)
+
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 0, opened, "a body opened for a retry that never runs would never be closed")
+}
+
+// countingTransport counts the requests passed to the wrapped transport.
+type countingTransport struct {
+	base  http.RoundTripper
+	calls atomic.Int32
+}
+
+func (c *countingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	c.calls.Add(1)
+	return c.base.RoundTrip(req)
+}
+
+func TestRetryTransport_DoesNotRetryPermanentErrors(t *testing.T) {
+	tlsServer := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(tlsServer.Close)
+
+	tests := []struct {
+		name    string
+		request func(t *testing.T) *http.Request
+	}{
+		{
+			// The test server's certificate is signed by a CA the client does not trust,
+			// as with a proxy that re-signs traffic.
+			name: "untrusted TLS certificate",
+			request: func(t *testing.T) *http.Request {
+				req, err := http.NewRequest(http.MethodGet, tlsServer.URL, nil)
+				require.NoError(t, err)
+				return req
+			},
+		},
+		{
+			name: "unsupported protocol scheme",
+			request: func(t *testing.T) *http.Request {
+				req, err := http.NewRequest(http.MethodGet, "ftp://api.dnsimple.test/v2/whoami", nil)
+				require.NoError(t, err)
+				return req
+			},
+		},
+		{
+			name: "invalid header value",
+			request: func(t *testing.T) *http.Request {
+				req, err := http.NewRequest(http.MethodGet, tlsServer.URL, nil)
+				require.NoError(t, err)
+				req.Header.Set("X-Test", "line\nbreak")
+				return req
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tr := &http.Transport{}
+			t.Cleanup(tr.CloseIdleConnections)
+			counter := &countingTransport{base: tr}
+
+			_, err := testRetryTransport(counter).RoundTrip(tt.request(t))
+
+			require.Error(t, err)
+			assert.False(t, isRetryableTransportError(err), "error should be permanent: %v", err)
+			assert.Equal(t, int32(1), counter.calls.Load())
+		})
+	}
+}
+
+func TestWithJitter(t *testing.T) {
+	assert.Equal(t, time.Duration(0), withJitter(0))
+	for range 100 {
+		got := withJitter(time.Second)
+		assert.GreaterOrEqual(t, got, 500*time.Millisecond)
+		assert.LessOrEqual(t, got, time.Second)
+	}
 }
 
 func TestRetryTransport_ReplaysBodyOnRetry(t *testing.T) {
