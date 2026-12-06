@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+ENHANCEMENTS:
+
+- ci: Check weekly that the Go version in `go.mod` and the Terraform versions in the acceptance tests are still supported upstream, and open an issue when they need updating (#392)
+
 ## 2.2.2 - 2026-12-04
 
 BUG FIXES:
