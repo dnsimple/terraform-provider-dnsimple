@@ -1,0 +1,46 @@
+---
+name: Version support
+
+# Checks weekly that the Go version in go.mod and the Terraform versions in the
+# acceptance test matrix are still supported upstream (per endoflife.date), and
+# opens an issue when something needs updating. Dependabot does not cover these.
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    name: Check Go and Terraform versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Check versions and open an issue if needed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TITLE: Update Go and Terraform versions to supported releases
+        run: |
+          set +e
+          python3 scripts/check-version-support.py > report.md
+          status=$?
+          set -e
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          elif [ "$status" -ne 10 ]; then
+            echo "The version check failed (exit code $status)."
+            exit "$status"
+          fi
+
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
+          existing=$(gh issue list --state open --label dependencies --limit 100 \
+            --json number,title --jq '.[] | select(.title == env.TITLE) | .number' | head -n1)
+          if [ -n "$existing" ]; then
+            echo "Issue #$existing is already open, not opening another."
+          else
+            gh issue create --title "$TITLE" --body-file report.md --label dependencies --label task
+          fi
