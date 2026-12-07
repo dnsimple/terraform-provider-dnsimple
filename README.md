@@ -13,7 +13,7 @@ The Terraform DNSimple provider allows you to manage DNSimple resources using Te
 
 ## Requirements
 
-- [Terraform](https://www.terraform.io/downloads.html) >= 1.12 (acceptance tests run against 1.16 and 1.17)
+- [Terraform](https://www.terraform.io/downloads.html) >= 1.16 (acceptance tests run against 1.16 and 1.17)
 - [Go](https://golang.org/doc/install) >= 1.26 (to build the provider from source)
 
 ## Installation
