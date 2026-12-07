@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+BREAKING CHANGES:
+
+- provider: Minimum Terraform version is now 1.16, matching the versions the acceptance tests run against. Terraform 1.15 and older are end of life and no longer supported (#392)
+
 ENHANCEMENTS:
 
 - ci: Check weekly that the Go version in `go.mod` and the Terraform versions in the acceptance tests are still supported upstream, and open an issue when they need updating (#392)
